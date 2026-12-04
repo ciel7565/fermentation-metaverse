@@ -1,0 +1,63 @@
+name: checks
+
+# 정적 검사 + PHP 단위 검사. 브라우저(WebGL) 계열은 소프트웨어 렌더링에서 느리고 흔들려 넣지 않았다.
+# 로컬에서 같은 순서로 돌려 본다:
+#   npm ci
+#   node tools/build.mjs --strict && node tools/text-audit.mjs --no-html
+#   node tools/sql-audit.mjs && node tools/secret-scan.mjs && node tests/pii-sync.mjs --check
+#   php -l (server/**.php) && php tests/server-unit.php
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: build --strict · text · sql · secret · pii
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: build --strict
+        run: node tools/build.mjs --strict
+      - name: text audit (forbidden word, no Hanja)
+        run: node tools/text-audit.mjs --no-html
+      - name: sql audit
+        run: node tools/sql-audit.mjs
+      - name: secret scan
+        run: node tools/secret-scan.mjs
+      - name: pii rules in sync with the client engine
+        run: node tests/pii-sync.mjs --check
+
+  php:
+    name: php -l · server-unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_sqlite, sqlite3, intl, mbstring, curl, gd
+          coverage: none
+      - name: php -l (server and tests)
+        run: |
+          set -e
+          for f in $(git ls-files '*.php'); do php -l "$f" > /dev/null; done
+      - name: server unit checks
+        run: php tests/server-unit.php

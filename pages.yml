@@ -1,0 +1,42 @@
+name: pages
+
+# 게임 데모를 GitHub Pages 로 올린다. 빌드 결과 dist/metaverse/index.html 은 서버 없이 파일 하나로 동작한다.
+# 켜는 방법: 저장소 Settings › Pages › Source 를 "GitHub Actions" 로 변경.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: build and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node tools/build.mjs --strict
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/metaverse
+      - id: deployment
+        uses: actions/deploy-pages@v4
